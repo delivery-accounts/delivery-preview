@@ -86,7 +86,8 @@
     <main class="max-w-lg mx-auto px-4 pt-4 space-y-5">
 
         <!-- كارت الحساب: تسجيل الدخول بجوجل / حالة الحساب -->
-        <section id="authCard" aria-label="حسابي" class="bg-white dark:bg-slate-900 rounded-2xl p-3 shadow-sm border border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+        <section id="authCard" aria-label="حسابي" class="bg-white dark:bg-slate-900 rounded-2xl p-3 shadow-sm border border-slate-200/80 dark:border-slate-800">
+            <div class="flex items-center gap-3">
             <div class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden">
                 <img id="authAvatar" class="w-9 h-9 object-cover hidden" alt="">
                 <svg id="authGIcon" class="w-5 h-5" viewBox="0 0 48 48">
@@ -100,7 +101,9 @@
                 <p id="authTitle" class="text-xs font-extrabold text-slate-800 dark:text-white truncate">سجّل دخول بجوجل</p>
                 <p id="authSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">بياناتك على الجهاز بس — سجّل دخول عشان تتحفظ على حسابك وتتفتح من أي جهاز</p>
             </div>
-            <button id="authBtn" type="button" class="px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold shadow-sm transition active:scale-[0.98] shrink-0">تسجيل الدخول</button>
+            <button id="signOutBtn" type="button" class="hidden px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-extrabold transition shrink-0">خروج</button>
+            </div>
+            <div id="gsiWrap" class="mt-3 flex justify-center"></div>
         </section>
 
         <!-- 1. ملخص الإجماليات الكلي (Dashboard Cards) -->
@@ -415,6 +418,8 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <!-- Google Identity Services: زرار «تسجيل الدخول بجوجل» -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
 
     <script>
         // --- مفاتيح التخزين المحلي ---
@@ -555,7 +560,8 @@
             authGIcon: document.getElementById('authGIcon'),
             authTitle: document.getElementById('authTitle'),
             authSub: document.getElementById('authSub'),
-            authBtn: document.getElementById('authBtn'),
+            signOutBtn: document.getElementById('signOutBtn'),
+            gsiWrap: document.getElementById('gsiWrap'),
 
             themeToggle: document.getElementById('themeToggle'),
             confirmModal: document.getElementById('confirmModal'),
@@ -1288,6 +1294,8 @@
             const signedIn = !!currentUser;
             el.authAvatar.classList.toggle('hidden', !signedIn);
             el.authGIcon.classList.toggle('hidden', signedIn);
+            el.gsiWrap.classList.toggle('hidden', signedIn);
+            el.signOutBtn.classList.toggle('hidden', !signedIn);
             if (signedIn) {
                 const name = currentUser.displayName || 'حسابي';
                 if (currentUser.photoURL) {
@@ -1296,13 +1304,10 @@
                 }
                 el.authTitle.textContent = name;
                 el.authSub.textContent = (currentUser.email || '') + ' • بياناتك محفوظة على حسابك ✓';
-                el.authBtn.textContent = 'خروج';
-                el.authBtn.className = 'px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-extrabold transition shrink-0';
             } else {
                 el.authTitle.textContent = 'سجّل دخول بجوجل';
                 el.authSub.textContent = 'بياناتك على الجهاز بس — سجّل دخول عشان تتحفظ على حسابك وتتفتح من أي جهاز';
-                el.authBtn.textContent = 'تسجيل الدخول';
-                el.authBtn.className = 'px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold shadow-sm transition active:scale-[0.98] shrink-0';
+                renderGoogleButton();
             }
         }
 
@@ -1314,7 +1319,7 @@
                 fbAuth = firebase.auth();
                 fbDb = firebase.firestore();
                 fbAuth.onAuthStateChanged(onAuthChanged);
-                fbAuth.getRedirectResult().catch(function () {});
+                renderGoogleButton();
             } catch (e) {
                 console.warn('Firebase غير متاح', e);
             }
@@ -1397,24 +1402,60 @@
             }
         }
 
-        // --- دخول وخروج بجوجل ---
-        function signInWithGoogle() {
+        // --- دخول بجوجل عبر Google Identity Services (من غير الاعتماد على تخزين الطرف التالت) ---
+        const GOOGLE_CLIENT_ID = '1062244072937-b4bfm2ttuo25i9jm1q2b4adqo5dpn9jv.apps.googleusercontent.com';
+        let googleReady = false;
+
+        function renderGoogleButton() {
+            if (currentUser || !el.gsiWrap) return;
+            if (!(window.google && google.accounts && google.accounts.id)) {
+                setTimeout(renderGoogleButton, 800);
+                return;
+            }
+            if (!googleReady) {
+                google.accounts.id.initialize({
+                    client_id: GOOGLE_CLIENT_ID,
+                    callback: onGoogleCredential,
+                    ux_mode: 'popup',
+                    auto_select: false,
+                    cancel_on_tap_outside: true
+                });
+                googleReady = true;
+            }
+            el.gsiWrap.innerHTML = '';
+            google.accounts.id.renderButton(el.gsiWrap, {
+                type: 'standard',
+                theme: 'outline',
+                size: 'large',
+                text: 'signin_with',
+                shape: 'pill',
+                logo_alignment: 'center',
+                locale: 'ar',
+                width: 240
+            });
+        }
+
+        function onGoogleCredential(response) {
+            if (!response || !response.credential) { showToast('تعذر تسجيل الدخول بجوجل'); return; }
             if (!fbAuth) { showToast('تسجيل الدخول غير متاح دلوقتي'); return; }
-            const provider = new firebase.auth.GoogleAuthProvider();
-            provider.setCustomParameters({ prompt: 'select_account' });
-            fbAuth.signInWithRedirect(provider).catch(function () { showToast('تعذر تسجيل الدخول بجوجل'); });
+            const cred = firebase.auth.GoogleAuthProvider.credential(response.credential);
+            fbAuth.signInWithCredential(cred).catch(function (e) {
+                console.warn(e);
+                showToast('تعذر تسجيل الدخول بجوجل');
+            });
         }
 
         function signOutOfGoogle() {
             if (!fbAuth) return;
+            if (window.google && google.accounts && google.accounts.id) {
+                try { google.accounts.id.disableAutoSelect(); } catch (e) {}
+            }
             fbAuth.signOut().then(function () {
                 showToast('تم تسجيل الخروج — بياناتك على الجهاز زي ما هي');
             });
         }
 
-        el.authBtn.addEventListener('click', function () {
-            if (currentUser) signOutOfGoogle(); else signInWithGoogle();
-        });
+        el.signOutBtn.addEventListener('click', signOutOfGoogle);
 
         // --- التشغيل الأولي ---
         loadData();
