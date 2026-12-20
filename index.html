@@ -1402,14 +1402,7 @@
             if (!fbAuth) { showToast('تسجيل الدخول غير متاح دلوقتي'); return; }
             const provider = new firebase.auth.GoogleAuthProvider();
             provider.setCustomParameters({ prompt: 'select_account' });
-            fbAuth.signInWithPopup(provider).catch(function (err) {
-                const code = (err && err.code) || '';
-                if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request' || code === 'auth/operation-not-supported-in-this-environment') {
-                    fbAuth.signInWithRedirect(provider).catch(function () { showToast('تعذر تسجيل الدخول بجوجل'); });
-                } else if (code !== 'auth/popup-closed-by-user') {
-                    showToast('تعذر تسجيل الدخول بجوجل');
-                }
-            });
+            fbAuth.signInWithRedirect(provider).catch(function () { showToast('تعذر تسجيل الدخول بجوجل'); });
         }
 
         function signOutOfGoogle() {
